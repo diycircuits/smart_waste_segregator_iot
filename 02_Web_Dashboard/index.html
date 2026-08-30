@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Bin Dashboard</title>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --bg-color: #f4f7f6;
+            --card-bg: #ffffff;
+            --text-main: #333;
+            --accent: #007bff;
+        }
+
+        body {
+            font-family: 'Poppins', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        h1 { font-size: 3rem; margin-bottom: 10px; color: var(--accent); text-align: center; }
+        .status-badge { padding: 10px 20px; border-radius: 50px; font-weight: bold; margin-bottom: 30px; }
+        .online { background: #d4edda; color: #155724; }
+        .offline { background: #f8d7da; color: #721c24; }
+
+        /* Dashboard Grid */
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 30px;
+            width: 90%;
+            max-width: 1400px;
+        }
+
+        .card {
+            background: var(--card-bg);
+            padding: 40px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.05);
+            text-align: center;
+        }
+
+        .full-width { grid-column: span 2; }
+
+        .big-text { font-size: 5rem; font-weight: 600; margin: 20px 0; color: var(--accent); }
+        .label { font-size: 1.5rem; color: #777; text-transform: uppercase; }
+
+        /* Chart Styles */
+        canvas { max-height: 400px; }
+    </style>
+</head>
+<body>
+
+    <h1>SMART BIN MONITORING SYSTEM</h1>
+    <div id="mqtt-status" class="status-badge offline">MQTT: DISCONNECTED</div>
+
+    <div class="grid">
+        <div class="card">
+            <div class="label">Dustbin Level</div>
+            <div id="bin-level" class="big-text">--%</div>
+            <div id="bin-msg" style="font-size: 1.2rem; font-weight: bold;">Waiting for data...</div>
+        </div>
+
+        <div class="card">
+            <div class="label">Current Action</div>
+            <div id="bin-action" class="big-text" style="font-size: 2.5rem;">READY</div>
+            <div id="last-waste" style="font-size: 1.5rem; color: #555;">Detected: None</div>
+        </div>
+
+        <div class="card full-width">
+            <div class="label">Waste Distribution Analysis</div>
+            <div style="display: flex; justify-content: center; align-items: center; margin-top: 20px;">
+                <div style="width: 400px;">
+                    <canvas id="wasteChart"></canvas>
+                </div>
+                <div style="margin-left: 50px; text-align: left; font-size: 1.5rem;">
+                    <p>🔵 Plastic: <span id="count-plastic">0</span></p>
+                    <p>🔴 Metal: <span id="count-metal">0</span></p>
+                    <p>🟢 Wet: <span id="count-wet">0</span></p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // HiveMQTT Configuration
+        const host = 'wss://dd4770b26a7d4a7291371cea6d74c060.s1.eu.hivemq.cloud:8884/mqtt';
+        const options = {
+            keepalive: 60,
+            clientId: 'Web_Dashboard_' + Math.random().toString(16).substr(2, 8),
+            protocolId: 'MQTT',
+            protocolVersion: 4,
+            clean: true,
+            reconnectPeriod: 1000,
+            connectTimeout: 30 * 1000,
+            username: 'admin',
+            password: 'Pass@123',
+        };
+
+        const client = mqtt.connect(host, options);
+
+        // Chart.js Setup
+        let plasticCount = 0, metalCount = 0, wetCount = 0;
+        const ctx = document.getElementById('wasteChart').getContext('2d');
+        const wasteChart = new Chart(ctx, {
+            type: 'pie',
+            data: {
+                labels: ['Plastic', 'Metal', 'Wet'],
+                datasets: [{
+                    data: [0, 0, 0],
+                    backgroundColor: ['#007bff', '#dc3545', '#28a745'],
+                    borderWidth: 5
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { display: false } }
+            }
+        });
+
+        // MQTT Event Handling
+        client.on('connect', () => {
+            document.getElementById('mqtt-status').innerText = "MQTT: LIVE";
+            document.getElementById('mqtt-status').className = "status-badge online";
+            client.subscribe('smartbin/#');
+        });
+
+        client.on('message', (topic, message) => {
+            const data = message.toString();
+
+            if (topic === 'smartbin/bin_level') {
+                document.getElementById('bin-level').innerText = data;
+                if(data === "FULL") document.getElementById('bin-level').style.color = "red";
+                else document.getElementById('bin-level').style.color = "#007bff";
+            }
+
+            if (topic === 'smartbin/waste_type') {
+                document.getElementById('last-waste').innerText = "Detected: " + data;
+                if(data === "PLASTIC") plasticCount++;
+                if(data === "METAL") metalCount++;
+                if(data === "WET") wetCount++;
+                updateChart();
+            }
+
+            if (topic === 'smartbin/action') {
+                document.getElementById('bin-action').innerText = data;
+            }
+        });
+
+        function updateChart() {
+            wasteChart.data.datasets[0].data = [plasticCount, metalCount, wetCount];
+            wasteChart.update();
+            document.getElementById('count-plastic').innerText = plasticCount;
+            document.getElementById('count-metal').innerText = metalCount;
+            document.getElementById('count-wet').innerText = wetCount;
+        }
+
+        client.on('error', (err) => {
+            console.error('Connection error: ', err);
+            client.end();
+        });
+    </script>
+</body>
+</html>

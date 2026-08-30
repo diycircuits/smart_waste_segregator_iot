@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+
+<meta charset="UTF-8">
+<title>Smart Waste Segregator Dashboard</title>
+
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+
+body{
+font-family:Arial;
+background:#0f172a;
+color:white;
+margin:0;
+padding:20px;
+display:flex;
+justify-content:center;
+}
+
+.container{
+width:100%;
+max-width:1100px;
+text-align:center;
+}
+
+h1{
+margin-bottom:5px;
+}
+
+.status{
+margin-bottom:20px;
+font-size:14px;
+}
+
+.grid{
+display:grid;
+grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+gap:20px;
+margin-bottom:40px;
+}
+
+.card{
+background:#1e293b;
+padding:20px;
+border-radius:10px;
+box-shadow:0 0 10px rgba(0,0,0,0.4);
+}
+
+.value{
+font-size:28px;
+margin-top:10px;
+}
+
+.barbox{
+background:#334155;
+height:10px;
+border-radius:10px;
+margin-top:10px;
+overflow:hidden;
+}
+
+.bar{
+height:100%;
+width:0%;
+background:#3b82f6;
+transition:1s;
+}
+
+.full{
+background:#ef4444 !important;
+animation:blink 0.8s infinite;
+}
+
+@keyframes blink{
+50%{opacity:0.3}
+}
+
+.charts{
+display:flex;
+gap:30px;
+justify-content:center;
+flex-wrap:wrap;
+}
+
+canvas{
+background:#1e293b;
+padding:20px;
+border-radius:10px;
+max-width:450px;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>Smart Waste Segregator</h1>
+
+<div class="status">
+
+MQTT Status :
+<span id="mqttStatus">Disconnected</span>
+
+<br>
+
+Action :
+<span id="actionStatus">Waiting</span>
+
+</div>
+
+
+<div class="grid">
+
+<div class="card">
+Plastic Bin
+<div class="value" id="plasticVal">0%</div>
+<div class="barbox">
+<div class="bar" id="plasticBar"></div>
+</div>
+</div>
+
+
+<div class="card">
+Metal Bin
+<div class="value" id="metalVal">0%</div>
+<div class="barbox">
+<div class="bar" id="metalBar"></div>
+</div>
+</div>
+
+
+<div class="card">
+Wet Bin
+<div class="value" id="wetVal">0%</div>
+<div class="barbox">
+<div class="bar" id="wetBar"></div>
+</div>
+</div>
+
+
+<div class="card">
+Dry Bin
+<div class="value" id="dryVal">0%</div>
+<div class="barbox">
+<div class="bar" id="dryBar"></div>
+</div>
+</div>
+
+</div>
+
+
+<div class="charts">
+
+<canvas id="pieChart"></canvas>
+
+<canvas id="barChart"></canvas>
+
+</div>
+
+</div>
+
+
+<script>
+
+const host="wss://dd4770b26a7d4a7291371cea6d74c060.s1.eu.hivemq.cloud:8884/mqtt"
+
+const client=mqtt.connect(host,{
+
+username:"admin",
+password:"Pass@123",
+clientId:"web_"+Math.random()
+
+})
+
+let counts={
+plastic:0,
+metal:0,
+wet:0,
+dry:0
+}
+
+
+
+const pieChart=new Chart(document.getElementById("pieChart"),{
+
+type:"doughnut",
+
+data:{
+labels:["Plastic","Metal","Wet","Dry"],
+datasets:[{
+data:[0,0,0,0],
+backgroundColor:["#3b82f6","#ef4444","#10b981","#f59e0b"]
+}]
+}
+
+})
+
+
+
+const barChart=new Chart(document.getElementById("barChart"),{
+
+type:"bar",
+
+data:{
+labels:["Plastic","Metal","Wet","Dry"],
+datasets:[{
+label:"Item Count",
+data:[0,0,0,0],
+backgroundColor:"#3b82f6"
+}]
+},
+
+options:{
+scales:{
+y:{beginAtZero:true}
+}
+}
+
+})
+
+
+
+client.on("connect",function(){
+
+document.getElementById("mqttStatus").innerText="Connected"
+
+client.subscribe("smartbin/#")
+
+})
+
+
+
+client.on("message",function(topic,msg){
+
+let value=msg.toString()
+
+if(topic==="smartbin/action"){
+
+document.getElementById("actionStatus").innerText=value
+
+}
+
+if(topic==="smartbin/waste_type"){
+
+let type=value.toLowerCase()
+
+if(counts[type]!=undefined){
+
+counts[type]++
+updateCharts()
+
+}
+
+}
+
+if(topic.includes("smartbin/bin/")){
+
+let type=topic.split("/")[2]
+
+updateBin(type,value)
+
+}
+
+})
+
+
+
+function updateBin(type,val){
+
+let percent=parseInt(val)
+
+document.getElementById(type+"Val").innerText=percent+"%"
+
+let bar=document.getElementById(type+"Bar")
+
+bar.style.width=percent+"%"
+
+if(percent>75)
+bar.classList.add("full")
+else
+bar.classList.remove("full")
+
+}
+
+
+
+function updateCharts(){
+
+let arr=[counts.plastic,counts.metal,counts.wet,counts.dry]
+
+pieChart.data.datasets[0].data=arr
+pieChart.update()
+
+barChart.data.datasets[0].data=arr
+barChart.update()
+
+}
+
+</script>
+
+</body>
+
+</html>
